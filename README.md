@@ -121,5 +121,6 @@ See `.env.example`:
 - `DOC_MCP_URL`, `FORMS_REFRESH_SECONDS`
 - the LLM: bdc-assist's `COMPLETION_*`, `OPENAI_API_KEY`, `AZURE_*`
 - `CORS_ORIGINS`, `MAX_RUNNING_CHATS`, `MAX_WAITING_CHATS`, `LOG_LEVEL`
-- `SIDE_PANEL_PORT`: the port, default 8012 (bdc-assist runs on 8010, bdc-doc-mcp on 8001). bdc-assist's
-  `demo_services` scripts start this service and read it from this `.env` to know where to find it.
+- `SIDE_PANEL_PORT`: the port, default 8012 (bdc-assist runs on 8010, bdc-doc-mcp on 8001). On another port,
+  tell the others: the web client by `VITE_SIDE_PANEL_URL`, and bdc-assist by `SIDE_PANEL_URL` (its
+  `demo_services` scripts read this `.env` and do both for what they start).
