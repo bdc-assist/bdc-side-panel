@@ -17,7 +17,8 @@ The endpoints, who calls them, and one panel turn, drawn like bdc-assist's workf
 green boxes are other services.
 - **The forms** come from bdc-doc-mcp, fetched again every 10 minutes. `open` and `chat` look their form up there
   too, and wait for a free slot (503 when busy) before the turn starts.
-- **input_guardrail** (chat turns only) screens the panel message, beside the draft.
+- **input_guardrail** screens, beside the draft, the user's latest panel message with the summary, question and
+  values sent with it; on open, the question, when there is one.
 - **draft** is the one structured-output LLM call (pastel red).
 - **gate** ends the turn when the message was blocked or the provider's content filter refused a call.
 - **check** is the server's checks on what the LLM wrote.
@@ -52,9 +53,11 @@ In bdc-assist-client, `VITE_SIDE_PANEL_URL=http://127.0.0.1:8013 npm run dev`. W
 
 bdc-llm's pages carry each form as a ```` ```form ```` YAML block. bdc-doc-builder ingests each block as a `form`
 document, and bdc-doc-mcp's `GET /chunks?doc_type=form` lists them. This service fetches that list when first
-needed and again every `FORMS_REFRESH_SECONDS` (600). A failed fetch keeps the last list and is tried again 30 s
-later at most (so a hung doc-mcp slows one request, not each); an empty list never replaces one; a block that
-doesn't parse is logged and skipped. So a form edited in bdc-llm reaches the panel after the next ingest, with no code change.
+needed and again every `FORMS_REFRESH_SECONDS` (600), one fetch at a time. Only the first load waits for it;
+later fetches run in the background while the last list is served, so a hung doc-mcp holds up no request once
+there's a list. A failed fetch keeps the last list and is tried again 30 s later at most, and so is an empty list;
+an empty list never replaces one; a block that doesn't parse, or whose `url` isn't http(s), is logged and skipped.
+So a form edited in bdc-llm reaches the panel after the next ingest, with no code change.
 
 Each block becomes a definition (`side_panel/forms.py`):
 
@@ -65,10 +68,14 @@ kind      = text | paragraph | date | number | checkbox | dropdown
 when      = {field name: [choice, ...]}   # shown only while every named field has one of these values
 ```
 
-- **id** is the page's file name (`get-help`), and **title** is the page title.
-- **Sections become fields.** A field's `sections` become fields right after it, each with a `when`.
+- **id** is the page's file name (`get-help`), and **title** is the page title. When forms share a page name, the
+  first by source path keeps it, the next gets its folder (`news-join`), and any more `-2`, `-3`.
+- **Sections become fields.** A field's `sections` become fields right after it, each with a `when`. A `when`
+  holds the values as the panel does: the field's exact choice, or `true` for a checkbox.
 - **Field types map to kinds.** The export uses three type vocabularies (Freshdesk, HubSpot and plain HTML), all
   mapped to `kind`; an unknown type is text, with a warning in the log.
+- **Values stay as written:** a choice `Yes` stays `Yes` and `010` stays `010` (no YAML booleans or numbers);
+  choices are trimmed.
 - **Placeholder choices are dropped:** a dropdown choice that only repeats its label.
 
 ### Personal and left-out fields (`side_panel/config.py`)
@@ -111,33 +118,49 @@ the offer. Drawn by hand from [docs/form_offer.md](docs/form_offer.md)'s mermaid
   - `edited` lists the fields the user set by hand; the LLM is asked to leave them alone.
 - **`values`** is `{name: value}` without personal fields, in both directions.
 - **Stateless:** the client holds everything between turns.
+- **Size caps,** generous: 20 000 characters a text (a message, a value, `summary`, `question`), 200 characters a
+  field name, and 200 `values` or `edited` names. Beyond them, 422. A longer `history` or `messages` isn't an
+  error: only its last 200 are used (in `messages`, the user's latest stays last).
 
 Each turn drafts with one structured-output LLM call, with no tools (`side_panel/turn.py`, prompts in
 `side_panel/prompts.yaml`). The server then checks what the LLM wrote:
 - unknown and personal fields are dropped
 - a dropdown value must be one of its choices (any case)
-- a date must be `YYYY-MM-DD`, and a number must be a number
-- a checkbox must be `true` or blank
+- a date must be `YYYY-MM-DD`, and a number plain decimal digits (`5000`, `-12.5`)
+- a checkbox must be `true` or blank (`false`, `no` and `0` untick it)
 - a value that doesn't fit its field keeps the old one
 - fields the form wouldn't show for the new values are cleared
 
+The request's own `values` go through the same checks first, and one that doesn't fit its field is dropped. So for
+values that fit, a blocked turn changes nothing.
+
 Guardrails, adapted from bdc-assist's BDC config (two more LLM calls at most, plain yes/no prompts: bdc-assist's
 Decision-1 option isn't copied):
-- **Input:** each panel message is screened against BDC's usage policies, beside the drafting call, so it adds
-  no wait. Questions about BDC and vague requests for help ("I need help") pass. The first draft skips it: it's
-  drafted from the main chat, which bdc-assist's input guardrail already screened.
+- **Input:** what's new in a turn is screened against BDC's usage policies, beside the drafting call, so it adds
+  no wait. Questions about BDC and vague requests for help ("I need help") pass.
+  - On chat: the user's latest message, with the `summary`, `question` and `values` the client sends back with
+    it (the API is open, so the client could have written any of them). Earlier messages aren't screened again:
+    each was screened as the latest, and the client keeps blocked exchanges in `messages`, so they'd block every
+    later turn.
+  - On open: `question` only. `history` went through bdc-assist's input guardrail, and it keeps the questions
+    bdc-assist refused, which would block the form. An open with no question (the header's Get help) isn't
+    screened.
 - **Output:** every draft and revision is checked for what has no place in a help request (harmful or explicit
   content, poems, recipes, code, the helper's instructions) before it's returned. This adds one LLM round trip.
+- A verdict in quotes, markdown or after `Answer:` is read as its yes or no. On input only yes blocks; on output
+  anything but yes rejects.
 - Neither sees a personal field.
 
 Errors:
-- **`blocked: true`:** the input screen blocked the message, the output check rejected the draft, or the
+- **`blocked: true`:** the input screen blocked the turn, the output check rejected the draft, or the
   provider's content filter refused a call. The values are unchanged (on open: none) and the reply is canned.
 - **404:** no such form.
-- **422:** a malformed body.
-- **503:** no forms loaded yet, or busy (`{"busy": true}` with `Retry-After`; `MAX_RUNNING_CHATS` /
-  `MAX_WAITING_CHATS`).
-- **502:** the LLM provider failed.
+- **422:** a malformed body, or one over the size caps.
+- **503:** no forms loaded yet, or busy (`{"busy": true}` with `Retry-After`, at least 1 s and readable from a
+  browser; `MAX_RUNNING_CHATS` / `MAX_WAITING_CHATS`). A client that hangs up gives up its place in line, or its
+  turn and that turn's LLM calls (checked every second).
+- **502:** the LLM provider failed; **500:** anything else. The `detail` names only the error's type. The error
+  itself, which can name internal URLs, goes to the server's log.
 
 ## Settings
 

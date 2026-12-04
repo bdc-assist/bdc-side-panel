@@ -37,6 +37,7 @@ graph TD;
 	health --> forms;
 	tools --> forms;
 	forms -. &nbsp;every 10 min&nbsp; .-> mcp;
+	open -. &nbsp;its question&nbsp; .-> input_guardrail;
 	open --> draft;
 	chat --> input_guardrail;
 	chat --> draft;
