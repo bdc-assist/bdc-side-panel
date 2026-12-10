@@ -1,0 +1,40 @@
+name: ci
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]  # edited: re-check a changed PR title
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  pr-title:
+    if: github.event_name == 'pull_request'
+    uses: bdc-assist/ci/.github/workflows/pr-title.yml@v1.5.1
+    permissions:
+      pull-requests: read
+  chart:
+    if: github.event.action != 'edited'
+    uses: bdc-assist/ci/.github/workflows/chart-check.yml@v1.5.1
+  test:
+    if: github.event.action != 'edited'  # a title or description edit doesn't rerun the build
+    uses: bdc-assist/ci/.github/workflows/test-python.yml@v1.5.1
+  image:
+    needs: test
+    uses: bdc-assist/ci/.github/workflows/build-image.yml@v1.5.1
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    with:
+      image: ${{ github.event.repository.name }}
+      push: ${{ github.event_name == 'push' }}
+  release:
+    if: github.event_name == 'push'
+    needs: image
+    uses: bdc-assist/ci/.github/workflows/release.yml@v1.5.1
+    permissions:
+      contents: write
+      packages: write
+    with:
+      image: ${{ github.event.repository.name }}
+      digest: ${{ needs.image.outputs.digest }}

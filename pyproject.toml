@@ -21,3 +21,10 @@ dev = [
 # not installed — run from the repo root (same convention as bdc-assist)
 [tool.pytest.ini_options]
 pythonpath = ["."]
+
+[tool.ruff.lint.per-file-ignores]
+# Findings that predate CI (ruff 0.17 defaults). Code left as-is; drop entries as the files are fixed.
+"side_panel/api.py" = ["I001"]
+"side_panel/forms.py" = ["BLE001"]
+"tests/_stub_server.py" = ["FURB167"]
+"tests/test_turn.py" = ["I001", "TRY002"]
