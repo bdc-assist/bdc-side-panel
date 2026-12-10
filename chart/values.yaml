@@ -1,0 +1,21 @@
+# bdc-side-panel's defaults; an environment overrides them in bdc-assist/deploy envs/<env>/<release>.yaml.
+# Contract: bdc-assist/ci charts/common/README.md.
+image:
+  repository: ghcr.io/bdc-assist/bdc-side-panel
+  digest: ""            # set per environment; the render fails without a sha256 digest
+processes:
+  api:
+    port: 8000
+    health: /health     # the first call waits for bdc-doc-mcp's form list (10 s at most)
+    resources:
+      requests: {cpu: 50m, memory: 128Mi}
+      limits: {memory: 512Mi}
+# Per environment (.env.example lists them all):
+# env:
+#   DOC_MCP_URL: http://<bdc-doc-mcp>:8000   # where the forms come from
+#   COMPLETION_MODEL_PROVIDER: openai
+#   COMPLETION_MODEL: gpt-4o-mini
+#   OPENAI_BASE_URL: https://<gateway>
+#   CORS_ORIGINS: https://<client>           # the browser calls this API (the client's sidePanelUrl)
+# secretEnv:
+#   - {name: OPENAI_API_KEY, secret: <secret>, key: <key>}
