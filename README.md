@@ -36,6 +36,20 @@ uv run python -m side_panel.api   # on SIDE_PANEL_PORT, default 8012
 It needs bdc-doc-mcp (`DOC_MCP_URL`, default `http://127.0.0.1:8001`) with the `form` doc type ingested
 (bdc-doc-builder's `fence: form` row over bdc-llm). Tests: `uv run pytest`.
 
+## Container image
+
+CI builds `ghcr.io/bdc-assist/bdc-side-panel:sha-<commit>` on every push to `main` (`.github/workflows/ci.yml`).
+It runs `uvicorn side_panel.api:app` on `0.0.0.0:$PORT` (default `8000`; `SIDE_PANEL_PORT` is for local runs) as
+UID `10001`; health: `GET /health`. A merge whose PR title is `feat:`, `fix:` or breaking (`!`) is also released:
+tag `vX.Y.Z`, a GitHub Release, image tags `X.Y.Z` / `X.Y` on the same digest, and the Helm chart in `chart/`
+(on the bdc-assist/ci `common` chart) as `oci://ghcr.io/bdc-assist/charts/bdc-side-panel`. Environments live
+in the private `bdc-assist/deploy` repo. The browser calls this API (the client's `sidePanelUrl`), so
+`CORS_ORIGINS` lists the client's origin unless both share one host.
+
+```sh
+docker run -p 8012:8000 --env-file .env -e DOC_MCP_URL=http://doc-mcp:8000 <image>
+```
+
 ## Stub: no services
 
 To try the web client's side panel without bdc-doc-mcp or a model, run the stub: the real API on port 8013, with
